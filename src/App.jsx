@@ -14,13 +14,13 @@ const SAVED_LOCATIONS_KEY = 'weather-dashboard.saved-locations'
 const LAST_LOCATION_KEY = 'weather-dashboard.last-location'
 
 const formatTemperature = (value) =>
-  typeof value === 'number' ? `${Math.round(value)}°` : '—'
+  typeof value === 'number' ? `${Math.round(value)}°F` : '—'
 
 const formatPercent = (value) =>
   typeof value === 'number' ? `${Math.round(value * 100)}%` : '—'
 
 const formatSpeed = (value) =>
-  typeof value === 'number' ? `${Math.round(value)} km/h` : '—'
+  typeof value === 'number' ? `${Math.round(value)} mph` : '—'
 
 const formatPressure = (value) =>
   typeof value === 'number' ? `${Math.round(value)} hPa` : '—'
@@ -479,7 +479,7 @@ function App() {
             <section className="rounded-3xl border border-slate-800 bg-slate-900/70 p-6 shadow-xl backdrop-blur">
               <header className="flex items-center justify-between gap-3">
                 <h3 className="text-lg font-semibold text-white">7-day outlook</h3>
-                <span className="text-xs text-slate-400">Temperatures in °C</span>
+                <span className="text-xs text-slate-400">Temperatures in °F</span>
               </header>
               <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {activeWeather.daily.map((day) => (

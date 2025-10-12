@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 function safeParse(value, fallback) {
   try {
@@ -10,11 +10,18 @@ function safeParse(value, fallback) {
 }
 
 export default function useLocalStorage(key, defaultValue) {
+  const initialRef = useRef(defaultValue)
+
+  useEffect(() => {
+    initialRef.current = defaultValue
+  }, [defaultValue])
+
   const readValue = useCallback(() => {
-    if (typeof window === 'undefined') return defaultValue
+    const fallback = initialRef.current
+    if (typeof window === 'undefined') return fallback
     const stored = window.localStorage.getItem(key)
-    return stored === null ? defaultValue : safeParse(stored, defaultValue)
-  }, [key, defaultValue])
+    return stored === null ? fallback : safeParse(stored, fallback)
+  }, [key])
 
   const [value, setValue] = useState(readValue)
 

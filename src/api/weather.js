@@ -40,7 +40,7 @@ const MOCK_LOCATIONS = [
   }
 ]
 
-const mockWeatherTemplate = () => {
+const mockWeatherTemplate = (location) => {
   const now = Math.floor(Date.now() / 1000)
   const timezoneOffset = 19800 // UTC+5:30
 
@@ -90,10 +90,12 @@ const mockWeatherTemplate = () => {
   }))
 
   return {
-    timezone_offset: timezoneOffset,
+    location,
+    timezoneOffset,
     current,
     hourly,
-    daily
+    daily,
+    mock: true
   }
 }
 
@@ -113,47 +115,7 @@ const normaliseLocation = (location) => ({
   lon: Number(location.lon)
 })
 
-const normaliseWeather = (data, location) => {
-  const timezoneOffset = data.timezone_offset ?? 0
-
-  return {
-    location,
-    timezoneOffset,
-    current: {
-      dt: data.current.dt,
-      temperature: data.current.temp,
-      feelsLike: data.current.feels_like,
-      humidity: data.current.humidity,
-      pressure: data.current.pressure,
-      windSpeed: data.current.wind_speed,
-      sunrise: data.current.sunrise,
-      sunset: data.current.sunset,
-      ...extractWeatherMeta(data.current)
-    },
-    hourly: (data.hourly ?? []).slice(0, 12).map((hour) => ({
-      dt: hour.dt,
-      temperature: hour.temp,
-      feelsLike: hour.feels_like,
-      humidity: hour.humidity,
-      windSpeed: hour.wind_speed,
-      pop: hour.pop ?? 0,
-      ...extractWeatherMeta(hour)
-    })),
-    daily: (data.daily ?? []).slice(0, 7).map((day) => ({
-      dt: day.dt,
-      temperature: {
-        min: day.temp?.min,
-        max: day.temp?.max
-      },
-      humidity: day.humidity,
-      windSpeed: day.wind_speed,
-      pressure: day.pressure,
-      pop: day.pop ?? 0,
-      ...extractWeatherMeta(day)
-    })),
-    mock: IS_MOCK_MODE
-  }
-}
+const normaliseWeather = (bundle) => bundle
 
 async function handleResponse(response) {
   if (!response.ok) {
@@ -189,20 +151,87 @@ export async function fetchWeatherBundle(location, { signal } = {}) {
   if (!location) throw new Error('Location is required')
 
   if (IS_MOCK_MODE) {
-    return normaliseWeather(mockWeatherTemplate(), location)
+    return normaliseWeather(mockWeatherTemplate(location))
   }
 
-  const params = new URLSearchParams({
+  const commonParams = {
     lat: location.lat,
     lon: location.lon,
-    units: 'metric',
-    exclude: 'minutely,alerts',
+    units: 'imperial',
     appid: API_KEY
-  })
+  }
 
-  const response = await fetch(`${API_BASE_URL}/data/2.5/onecall?${params.toString()}`, { signal })
-  const payload = await handleResponse(response)
-  return normaliseWeather(payload, location)
+  const [currentResponse, forecastResponse] = await Promise.all([
+    fetch(`${API_BASE_URL}/data/2.5/weather?${new URLSearchParams(commonParams)}`, { signal }),
+    fetch(`${API_BASE_URL}/data/2.5/forecast?${new URLSearchParams(commonParams)}`, { signal })
+  ])
+
+  const current = await handleResponse(currentResponse)
+  const forecast = await handleResponse(forecastResponse)
+
+  const timezoneOffset = forecast.city?.timezone ?? current.timezone ?? 0
+
+  const hourly = (forecast.list ?? []).slice(0, 12).map((item) => ({
+    dt: item.dt,
+    temperature: item.main?.temp,
+    feelsLike: item.main?.feels_like,
+    humidity: item.main?.humidity,
+    windSpeed: item.wind?.speed,
+    pop: item.pop ?? 0,
+    ...extractWeatherMeta(item)
+  }))
+
+  const dailyMap = new Map()
+  for (const entry of forecast.list ?? []) {
+    const localTimestamp = entry.dt + timezoneOffset
+    const dateKey = new Date(localTimestamp * 1000).toISOString().split('T')[0]
+    if (!dailyMap.has(dateKey)) {
+      dailyMap.set(dateKey, {
+        dt: entry.dt,
+        temperature: {
+          min: entry.main?.temp ?? 0,
+          max: entry.main?.temp ?? 0
+        },
+        humidity: entry.main?.humidity ?? 0,
+        windSpeed: entry.wind?.speed ?? 0,
+        pressure: entry.main?.pressure ?? 0,
+        pop: entry.pop ?? 0,
+        ...extractWeatherMeta(entry)
+      })
+    }
+    const existing = dailyMap.get(dateKey)
+    const temp = entry.main?.temp
+    if (typeof temp === 'number') {
+      existing.temperature.min = Math.min(existing.temperature.min, temp)
+      existing.temperature.max = Math.max(existing.temperature.max, temp)
+    }
+    existing.humidity = entry.main?.humidity ?? existing.humidity
+    existing.windSpeed = entry.wind?.speed ?? existing.windSpeed
+    existing.pressure = entry.main?.pressure ?? existing.pressure
+    existing.pop = Math.max(existing.pop, entry.pop ?? 0)
+    dailyMap.set(dateKey, existing)
+  }
+
+  const daily = Array.from(dailyMap.values()).slice(0, 7)
+
+  return normaliseWeather({
+    location,
+    timezoneOffset,
+    current: {
+      dt: current.dt,
+      temperature: current.main?.temp,
+      feelsLike: current.main?.feels_like,
+      humidity: current.main?.humidity,
+      pressure: current.main?.pressure,
+      windSpeed: current.wind?.speed,
+      sunrise: current.sys?.sunrise,
+      sunset: current.sys?.sunset,
+      ...extractWeatherMeta(current)
+    },
+    hourly,
+    daily,
+    mock: false
+  })
 }
 
 export const isMockMode = IS_MOCK_MODE
